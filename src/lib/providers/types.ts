@@ -22,6 +22,12 @@ export interface LyricsResult {
   /** Provider supplied word-level timing data (LRCLIB YAML lyricsfile) */
   lyricsfile: string | null
   hasWordSync: boolean
+  /** Human translation as LRC (NetEase), aligned by timestamp */
+  translation?: string | null
+  /** Human romaji as LRC (NetEase) */
+  romaji?: string | null
+  /** Contributor nicknames, shown as attribution */
+  credits?: { lyric?: string | null; translation?: string | null; romaji?: string | null }
 }
 
 /**
@@ -33,12 +39,14 @@ export interface LyricsProvider {
   id: string
   name: string
   homepage: string
+  /** Providers that depend on optional infrastructure can opt out at runtime */
+  isEnabled?(): boolean
   search(query: TrackQuery, signal?: AbortSignal): Promise<LyricsResult[]>
 }
 
 export class ProviderError extends Error {
   constructor(
-    public code: 'network' | 'rate-limit' | 'http' | 'timeout',
+    public code: 'network' | 'rate-limit' | 'http' | 'timeout' | 'auth',
     public retryAfter?: number,
     message?: string,
   ) {

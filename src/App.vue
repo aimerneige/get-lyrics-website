@@ -9,6 +9,7 @@ import LyricsPanel from './components/lyrics/LyricsPanel.vue'
 import GlobalDrop from './components/GlobalDrop.vue'
 import SideSheet from './components/ui/SideSheet.vue'
 import ToastHost from './components/ui/ToastHost.vue'
+import TokenDialog from './components/TokenDialog.vue'
 import { useMediaQuery } from './composables/media'
 import { selected, status } from './store'
 
@@ -78,6 +79,7 @@ function home() {
     <LyricsPanel :result="selected" in-sheet @close="sheetOpen = false" />
   </SideSheet>
 
+  <TokenDialog />
   <GlobalDrop />
   <ToastHost />
 </template>

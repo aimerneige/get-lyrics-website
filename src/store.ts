@@ -1,4 +1,4 @@
-import { computed, reactive, ref, shallowRef } from 'vue'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { i18n } from './i18n'
 import { toast } from './composables/toast'
 import { isAudioFile, readAudioInfo, type AudioInfo } from './lib/metadata'
@@ -7,6 +7,7 @@ import { cacheClear, cacheCount } from './lib/cache'
 import { ProviderError, type TrackQuery } from './lib/providers'
 import type { RankedResult } from './lib/match'
 import { formatDuration } from './lib/lrc'
+import { apiState } from './lib/api'
 
 const t = i18n.global.t
 
@@ -40,6 +41,8 @@ export function describeError(e: SearchError | null): string {
       return t('toast.timeout')
     case 'network':
       return t('toast.network')
+    case 'auth':
+      return t('token.expired')
     default:
       return e.message ?? e.code
   }
@@ -166,6 +169,12 @@ export async function runSearch(opts: { titleOnly?: boolean } = {}) {
     const top = out.results[0]
     selectedKey.value = top && top.score >= 70 ? top.key : null
     void refreshCacheCount()
+    // A secondary source failing shouldn't block results, but say so once
+    const ne = out.failures.find((f) => f.provider === 'netease')
+    if (ne) {
+      const code = ne.error instanceof ProviderError ? ne.error.code : ''
+      toast(code === 'auth' ? t('token.expired') : t('extras.unavailable'), 'warning', 4500)
+    }
     return true
   } catch (e) {
     if ((e as Error).name === 'AbortError') return false
@@ -180,3 +189,8 @@ export async function runSearch(opts: { titleOnly?: boolean } = {}) {
     if (abort === ctrl) abort = null
   }
 }
+
+// After a token is verified, redo the current search so NetEase results appear
+watch(apiState, (now, before) => {
+  if (now === 'ready' && before === 'locked' && status.value === 'done' && form.title.trim()) void runSearch()
+})

@@ -14,6 +14,10 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? '1.0.0'),
   },
+  server: {
+    // `npm run dev:api` starts server/index.mjs; the dev server forwards /api to it
+    proxy: { '/api': 'http://127.0.0.1:8787' },
+  },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 800,

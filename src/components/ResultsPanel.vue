@@ -58,6 +58,8 @@ function pick(r: RankedResult) {
   emit('pick', r.key)
 }
 
+const multiSource = computed(() => new Set(results.value.map((r) => r.provider)).size > 1)
+
 const hasArtistOrAlbum = computed(() => !!(form.artist.trim() || form.album.trim()))
 </script>
 
@@ -146,12 +148,17 @@ const hasArtistOrAlbum = computed(() => !!(form.artist.trim() || form.album.trim
                 <span v-if="r.key === bestKey" class="badge badge-grad"><Sparkles />{{ t('results.best') }}</span>
                 <span v-if="r.hasWordSync" class="badge badge-accent">{{ t('badge.word') }}</span>
                 <span v-else-if="r.syncedLyrics" class="badge badge-accent">{{ t('badge.synced') }}</span>
+                <span v-if="r.translation" class="badge badge-human">{{ t('badge.trans') }}</span>
+                <span v-if="r.romaji" class="badge badge-human">{{ t('badge.roma') }}</span>
                 <span v-if="r.instrumental" class="badge">{{ t('badge.instrumental') }}</span>
                 <span v-else-if="!r.syncedLyrics && r.plainLyrics" class="badge">{{ t('badge.plain') }}</span>
                 <span v-if="deltaLabel(r)" class="badge" :class="deltaLabel(r)!.cls">{{ deltaLabel(r)!.text }}</span>
               </span>
             </span>
-            <span class="res-dur">{{ formatDuration(r.duration) }}</span>
+            <span class="res-side">
+              <span class="res-dur">{{ formatDuration(r.duration) }}</span>
+              <span v-if="multiSource" class="res-src">{{ t(`providers.${r.provider}`) }}</span>
+            </span>
             <ChevronRight class="res-chev" />
           </button>
         </li>
@@ -313,6 +320,23 @@ const hasArtistOrAlbum = computed(() => !!(form.artist.trim() || form.album.trim
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
+}
+.res-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.res-src {
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: var(--text-3);
+}
+.badge-human {
+  background: color-mix(in srgb, var(--accent-2) 13%, transparent);
+  color: color-mix(in srgb, var(--accent-2) 85%, var(--text));
 }
 .res-chev {
   flex: none;

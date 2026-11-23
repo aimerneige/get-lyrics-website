@@ -13,6 +13,10 @@ export interface LyricLine {
   end?: number
   text: string
   words?: LyricWord[]
+  /** Human translation (NetEase) */
+  translation?: string
+  /** Human romaji (NetEase) */
+  romaji?: string
 }
 
 export interface TrackTags {
@@ -141,28 +145,57 @@ function header(tags: TrackTags | undefined): string[] {
 
 const shift = (t: number, offset: number) => Math.max(0, t + offset)
 
+export type ExtrasMode = 'lines' | 'inline'
+
 export interface ExportOptions {
   /** ms; positive = lyrics later */
   offset?: number
   tags?: TrackTags
+  /** Which human-made extras to include, and how to lay them out */
+  extras?: { translation: boolean; romaji: boolean; mode: ExtrasMode }
 }
+
+/** Romaji first (it reads along with the original), then translation. */
+function extrasOf(l: LyricLine, opts: ExportOptions): string[] {
+  const x = opts.extras
+  if (!x || !l.text) return []
+  const out: string[] = []
+  if (x.romaji && l.romaji) out.push(l.romaji)
+  if (x.translation && l.translation) out.push(l.translation)
+  return out
+}
+const INLINE_SEP = ' / '
 
 export function toLrc(lines: LyricLine[], opts: ExportOptions = {}): string {
   const o = opts.offset ?? 0
-  const body = lines.map((l) => `[${formatStamp(shift(l.time, o))}]${l.text}`)
+  const body = lines.flatMap((l) => {
+    const stamp = `[${formatStamp(shift(l.time, o))}]`
+    const extra = extrasOf(l, opts)
+    if (!extra.length) return [stamp + l.text]
+    // "lines": same timestamp repeated — players show them as sub-lines
+    if (opts.extras!.mode === 'lines') return [stamp + l.text, ...extra.map((e) => stamp + e)]
+    return [stamp + [l.text, ...extra].join(INLINE_SEP)]
+  })
   return [...header(opts.tags), ...body].join('\n') + '\n'
 }
 
 /** Enhanced (A2) LRC: [mm:ss.xx]<mm:ss.xx>word <mm:ss.xx>word<mm:ss.xx> */
 export function toEnhancedLrc(lines: LyricLine[], opts: ExportOptions = {}): string {
   const o = opts.offset ?? 0
-  const body = lines.map((l) => {
+  const body = lines.flatMap((l) => {
     const start = `[${formatStamp(shift(l.time, o))}]`
-    if (!l.words?.length) return start + l.text
-    let s = start
-    for (const w of l.words) s += `<${formatStamp(shift(w.time, o))}>${w.text}`
-    if (l.end != null) s += `<${formatStamp(shift(l.end, o))}>`
-    return s.trimEnd()
+    let s = start + l.text
+    if (l.words?.length) {
+      s = start
+      for (const w of l.words) s += `<${formatStamp(shift(w.time, o))}>${w.text}`
+      if (l.end != null) s += `<${formatStamp(shift(l.end, o))}>`
+      s = s.trimEnd()
+    }
+    // Word timing stays on the original; extras are untimed companions
+    const extra = extrasOf(l, opts)
+    if (!extra.length) return [s]
+    if (opts.extras!.mode === 'lines') return [s, ...extra.map((e) => start + e)]
+    return [`${s} ${INLINE_SEP.trim()} ${extra.join(INLINE_SEP)}`]
   })
   return [...header(opts.tags), ...body].join('\n') + '\n'
 }
@@ -178,9 +211,25 @@ export function toSrt(lines: LyricLine[], opts: ExportOptions = {}): string {
         let end = l.end != null ? shift(l.end, o) : next ? shift(next.time, o) : start + 4000
         if (next) end = Math.min(end, shift(next.time, o))
         if (end <= start) end = start + 1000
-        return `${i + 1}\n${srtStamp(start)} --> ${srtStamp(end)}\n${l.text}\n`
+        const text = [l.text, ...extrasOf(l, opts)].join('\n')
+        return `${i + 1}\n${srtStamp(start)} --> ${srtStamp(end)}\n${text}\n`
       })
       .join('\n') + '\n'
+  )
+}
+
+/** Plain text rebuilt from lines, used when extras are included. */
+export function toPlainWithExtras(lines: LyricLine[], opts: ExportOptions): string {
+  const mode = opts.extras?.mode ?? 'lines'
+  return (
+    lines
+      .map((l) => {
+        const extra = extrasOf(l, opts)
+        return mode === 'lines' ? [l.text, ...extra].join('\n') : [l.text, ...extra].join(INLINE_SEP)
+      })
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim() + '\n'
   )
 }
 

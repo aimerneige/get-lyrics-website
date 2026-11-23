@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, Languages, Moon, Sun } from 'lucide-vue-next'
+import { ChevronDown, KeyRound, Languages, Moon, Sun } from 'lucide-vue-next'
 import DropMenu from './ui/DropMenu.vue'
 import GithubIcon from './GithubIcon.vue'
 import { currentLocale, currentMeta, locales } from '@/i18n'
@@ -9,6 +9,7 @@ import { theme, toggleTheme } from '@/composables/theme'
 import { vRipple } from '@/directives/ripple'
 import { vTooltip } from '@/directives/tooltip'
 import { REPO_URL } from '@/config'
+import { apiState, tokenDialogOpen } from '@/lib/api'
 
 defineEmits<{ home: [] }>()
 
@@ -52,6 +53,19 @@ function onTheme(e: MouseEvent) {
             </button>
           </template>
         </DropMenu>
+
+        <button
+          v-if="apiState === 'locked' || apiState === 'ready'"
+          v-ripple
+          v-tooltip="{ text: t('header.token'), placement: 'bottom' }"
+          type="button"
+          class="btn btn-ghost btn-icon key-btn"
+          :aria-label="t('header.token')"
+          @click="tokenDialogOpen = true"
+        >
+          <KeyRound />
+          <span class="key-dot" :class="apiState" aria-hidden="true" />
+        </button>
 
         <button
           v-ripple
@@ -157,6 +171,23 @@ function onTheme(e: MouseEvent) {
 }
 .gh {
   text-decoration: none !important;
+}
+.key-dot {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 2px solid var(--bg);
+  box-sizing: content-box;
+  transition: background-color 0.3s;
+}
+.key-dot.ready {
+  background: var(--success);
+}
+.key-dot.locked {
+  background: var(--warning);
 }
 .gh svg {
   width: 20px;

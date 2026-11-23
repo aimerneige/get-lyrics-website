@@ -6,12 +6,15 @@ import Segmented from '../ui/Segmented.vue'
 import PlayerBar from './PlayerBar.vue'
 import KaraokeLine from './KaraokeLine.vue'
 import ExportPanel from './ExportPanel.vue'
+import ExtrasBar from './ExtrasBar.vue'
 import { vRipple } from '@/directives/ripple'
 import { vTooltip } from '@/directives/tooltip'
 import { usePlayback } from '@/composables/playback'
 import { formatDuration, hasRealWordTiming, parseLrc, parseLyricsfile, type LyricLine } from '@/lib/lrc'
 import type { RankedResult } from '@/lib/match'
-import { audioUrl, durationSeconds } from '@/store'
+import { audioUrl, durationSeconds, results } from '@/store'
+import { align, buildEntries, rankSources, type Alignment, type SourceCandidate } from '@/lib/extras'
+import type { LyricsResult } from '@/lib/providers'
 import { OffsetKey, PlaybackKey } from './playback-key'
 
 const props = defineProps<{ result: RankedResult | null; inSheet?: boolean; fit?: boolean }>()
@@ -19,7 +22,7 @@ const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 
 /* ── Parse lyrics of the selected result ── */
-const parsed = computed(() => {
+const base = computed(() => {
   const r = props.result
   if (!r) return { lines: null as LyricLine[] | null, word: false, plain: '' }
   let lines: LyricLine[] | null = null
@@ -38,6 +41,47 @@ const parsed = computed(() => {
   const plain = r.plainLyrics?.trim() || (lines ? lines.map((l) => l.text).join('\n') : '')
   return { lines, word, plain }
 })
+
+/* ── Human translation / romaji (NetEase), aligned onto our lines ── */
+const extrasChoice = ref<Record<string, string>>({})
+interface Extras {
+  self: boolean
+  source: LyricsResult | null
+  alignment: Alignment | null
+  candidates: SourceCandidate[]
+}
+const extras = computed<Extras | null>(() => {
+  const r = props.result
+  const lines = base.value.lines
+  if (!r || !lines) return null
+  if (r.provider === 'netease') {
+    if (!r.translation && !r.romaji) return null
+    return { self: true, source: r, alignment: align(lines, buildEntries(r)), candidates: [] }
+  }
+  const candidates = rankSources(lines, r, results.value)
+  if (!candidates.length) return null
+  const choice = extrasChoice.value[r.key]
+  const picked = choice === 'none' ? null : (candidates.find((c) => c.result.key === choice) ?? candidates[0])
+  return { self: false, source: picked?.result ?? null, alignment: picked?.alignment ?? null, candidates }
+})
+function pickSource(key: string) {
+  if (props.result) extrasChoice.value = { ...extrasChoice.value, [props.result.key]: key }
+}
+
+function persisted(key: string, fallback: boolean) {
+  const v = ref(localStorage.getItem(key) == null ? fallback : localStorage.getItem(key) === '1')
+  watch(v, (x) => localStorage.setItem(key, x ? '1' : '0'))
+  return v
+}
+const showTrans = persisted('gl:showTrans', true)
+const showRoma = persisted('gl:showRoma', true)
+const hasTrans = computed(() => !!extras.value?.alignment?.hasTranslation)
+const hasRoma = computed(() => !!extras.value?.alignment?.hasRomaji)
+const transOn = computed(() => hasTrans.value && showTrans.value)
+const romaOn = computed(() => hasRoma.value && showRoma.value)
+
+/** What we display and export */
+const parsed = computed(() => ({ ...base.value, lines: extras.value?.alignment?.lines ?? base.value.lines }))
 
 type View = 'synced' | 'plain'
 const view = ref<View>('synced')
@@ -191,6 +235,19 @@ const r = toRef(props, 'result')
           </div>
         </div>
 
+        <ExtrasBar
+          v-model:show-translation="showTrans"
+          v-model:show-romaji="showRoma"
+          :has-translation="hasTrans"
+          :has-romaji="hasRoma"
+          :source="extras?.source ?? null"
+          :alignment="extras?.alignment ?? null"
+          :self="!!extras?.self"
+          :candidates="extras?.candidates ?? []"
+          :picked="extras ? (extras.source?.key ?? 'none') : null"
+          @pick="pickSource"
+        />
+
         <p v-if="!parsed.lines" class="note">{{ t('preview.noSynced') }}</p>
 
         <PlayerBar v-if="view === 'synced' && parsed.lines" />
@@ -214,18 +271,37 @@ const r = toRef(props, 'result')
               @click="seekLine(l, i)"
             >
               <span class="stamp">{{ formatDuration((l.time + offset) / 1000) }}</span>
-              <span class="txt">
-                <KaraokeLine v-if="i === activeIndex && l.words && parsed.word" :line="l" />
-                <template v-else>{{ l.text || '♪' }}</template>
+              <span class="body">
+                <span class="txt">
+                  <KaraokeLine v-if="i === activeIndex && l.words && parsed.word" :line="l" />
+                  <template v-else>{{ l.text || '♪' }}</template>
+                </span>
+                <span v-if="romaOn && l.romaji" class="sub roma">{{ l.romaji }}</span>
+                <span v-if="transOn && l.translation" class="sub trans">{{ l.translation }}</span>
               </span>
             </button>
           </template>
+          <div v-else-if="parsed.lines && (transOn || romaOn)" class="plain-lines">
+            <p v-for="(l, i) in parsed.lines" :key="i" class="pline" :class="{ gap: !l.text }">
+              <span class="ptxt">{{ l.text }}</span>
+              <span v-if="romaOn && l.romaji" class="sub roma">{{ l.romaji }}</span>
+              <span v-if="transOn && l.translation" class="sub trans">{{ l.translation }}</span>
+            </p>
+          </div>
           <pre v-else class="plain-text">{{ parsed.plain }}</pre>
         </div>
 
         <div class="lp-export">
           <h3 class="section-title">{{ t('download.section') }}</h3>
-          <ExportPanel :result="r" :lines="parsed.lines" :word-timing="parsed.word" :plain="parsed.plain" :offset="offset" />
+          <ExportPanel
+            :result="r"
+            :lines="parsed.lines"
+            :word-timing="parsed.word"
+            :plain="parsed.plain"
+            :offset="offset"
+            :translation="transOn"
+            :romaji="romaOn"
+          />
         </div>
       </template>
     </template>
@@ -410,6 +486,51 @@ const r = toRef(props, 'result')
   color: var(--text-3);
   opacity: 0.8;
   transition: color 0.3s;
+}
+.body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 13.5px;
+  font-weight: 550;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  transition: color 0.3s var(--ease);
+}
+.roma {
+  font-style: italic;
+  letter-spacing: 0.01em;
+}
+.line .sub {
+  color: color-mix(in srgb, var(--lyric-off) 85%, transparent);
+}
+.line.active .roma {
+  color: var(--accent-text);
+}
+.line.active .trans {
+  color: var(--text-2);
+}
+.plain-lines {
+  padding: 8px 12px 24px;
+}
+.pline {
+  margin: 0 0 12px;
+}
+.pline.gap {
+  margin-bottom: 20px;
+}
+.ptxt {
+  display: block;
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.pline .sub {
+  color: var(--text-3);
 }
 .txt {
   font-size: 16.5px;

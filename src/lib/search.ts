@@ -1,3 +1,4 @@
+import { apiChecked } from './api'
 import { cacheGet, cacheSet } from './cache'
 import { normalize, rank, type RankedResult } from './match'
 import { providers, type LyricsResult, type TrackQuery } from './providers'
@@ -5,6 +6,8 @@ import { providers, type LyricsResult, type TrackQuery } from './providers'
 export interface SearchOutcome {
   results: RankedResult[]
   fromCache: boolean
+  /** Per-provider failures that didn't abort the whole search */
+  failures: { provider: string; error: unknown }[]
 }
 
 function cacheKey(q: TrackQuery, providerId: string): string {
@@ -12,10 +15,13 @@ function cacheKey(q: TrackQuery, providerId: string): string {
 }
 
 export async function searchLyrics(q: TrackQuery, signal?: AbortSignal): Promise<SearchOutcome> {
+  // Don't race the startup check of the optional server
+  await apiChecked
+  const active = providers.filter((p) => p.isEnabled?.() ?? true)
   let allCached = true
-  let firstError: unknown = null
+  const failures: SearchOutcome['failures'] = []
   const lists = await Promise.all(
-    providers.map(async (p) => {
+    active.map(async (p) => {
       const key = cacheKey(q, p.id)
       const cached = await cacheGet<LyricsResult[]>(key)
       if (cached) return cached
@@ -26,12 +32,12 @@ export async function searchLyrics(q: TrackQuery, signal?: AbortSignal): Promise
         return res
       } catch (e) {
         if ((e as Error).name === 'AbortError') throw e
-        firstError ??= e
+        failures.push({ provider: p.id, error: e })
         return [] as LyricsResult[]
       }
     }),
   )
   const merged = lists.flat()
-  if (!merged.length && firstError) throw firstError
-  return { results: rank(merged, q), fromCache: allCached }
+  if (!merged.length && failures.length) throw failures[0].error
+  return { results: rank(merged, q), fromCache: allCached, failures }
 }

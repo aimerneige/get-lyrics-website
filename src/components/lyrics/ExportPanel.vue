@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, ChevronDown, Copy, Download, FileDown } from 'lucide-vue-next'
+import { Check, ChevronDown, Copy, Download, FileDown, Rows3 } from 'lucide-vue-next'
 import DropMenu from '../ui/DropMenu.vue'
 import SwitchToggle from '../ui/SwitchToggle.vue'
 import { vRipple } from '@/directives/ripple'
 import { toast } from '@/composables/toast'
 import { copyText, sanitizeFilename, saveTextFile, stripExtension } from '@/lib/download'
-import { toEnhancedLrc, toLrc, toPlain, toSrt, type LyricLine } from '@/lib/lrc'
+import { toEnhancedLrc, toLrc, toPlain, toPlainWithExtras, toSrt, type ExtrasMode, type LyricLine } from '@/lib/lrc'
 import type { RankedResult } from '@/lib/match'
 import { file, form } from '@/store'
 
@@ -20,6 +20,9 @@ const props = defineProps<{
   wordTiming: boolean
   plain: string
   offset: number
+  /** Include human translation / romaji (mirrors what the preview shows) */
+  translation?: boolean
+  romaji?: boolean
 }>()
 
 const { t } = useI18n()
@@ -36,6 +39,23 @@ const preferred = ref<Format>(load('gl:format', 'lrc', ['lrc', 'elrc', 'srt', 't
 const withTags = ref(load('gl:tags', '1', ['0', '1'] as const) === '1')
 watch(preferred, (v) => localStorage.setItem('gl:format', v))
 watch(withTags, (v) => localStorage.setItem('gl:tags', v ? '1' : '0'))
+const layout = ref<ExtrasMode>(load('gl:layout', 'lines', ['lines', 'inline'] as const))
+watch(layout, (v) => localStorage.setItem('gl:layout', v))
+
+const hasExtras = computed(() => !!(props.translation || props.romaji) && !!props.lines?.length)
+const extrasOpt = computed(() =>
+  hasExtras.value ? { translation: !!props.translation, romaji: !!props.romaji, mode: layout.value } : undefined,
+)
+const includes = computed(() =>
+  [props.romaji && t('extras.romaji'), props.translation && t('extras.translation')].filter(Boolean).join(' · '),
+)
+const layoutItems = computed(() =>
+  (['lines', 'inline'] as ExtrasMode[]).map((v) => ({
+    value: v,
+    label: t(`download.layouts.${v}.name`),
+    desc: t(`download.layouts.${v}.desc`),
+  })),
+)
 
 const available = computed<Record<Format, boolean>>(() => ({
   lrc: !!props.lines?.length,
@@ -89,16 +109,16 @@ const tags = computed(() =>
 
 function build(): string {
   const lines = props.lines ?? []
-  const opts = { offset: props.offset, tags: tags.value }
+  const opts = { offset: props.offset, tags: tags.value, extras: extrasOpt.value }
   switch (format.value) {
     case 'lrc':
       return toLrc(lines, opts)
     case 'elrc':
       return toEnhancedLrc(lines, opts)
     case 'srt':
-      return toSrt(lines, { offset: props.offset })
+      return toSrt(lines, { offset: props.offset, extras: extrasOpt.value })
     default:
-      return toPlain(props.plain)
+      return hasExtras.value && lines.length ? toPlainWithExtras(lines, opts) : toPlain(props.plain)
   }
 }
 
@@ -156,6 +176,18 @@ defineExpose({ download })
           </template>
         </DropMenu>
       </div>
+    </div>
+
+    <div v-if="hasExtras" class="ex-extras">
+      <span class="ex-inc"><Rows3 :size="14" />{{ t('download.includes') }}<strong>{{ includes }}</strong></span>
+      <DropMenu v-model="layout" :items="layoutItems" align="end" :width="270" :label="t('download.layout')">
+        <template #default="{ toggle, attrs, open }">
+          <button v-ripple v-bind="attrs" type="button" class="btn btn-ghost btn-sm lay-btn" :class="{ 'is-open': open }" @click="toggle">
+            {{ t('download.layout') }} · {{ t(`download.layouts.${layout}.name`) }}
+            <ChevronDown class="chev" />
+          </button>
+        </template>
+      </DropMenu>
     </div>
 
     <SwitchToggle
@@ -230,6 +262,39 @@ defineExpose({ download })
   box-shadow: 0 0 0 4px var(--accent-soft);
 }
 .fmt-btn.is-open .chev {
+  transform: rotate(180deg);
+}
+.ex-extras {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.ex-inc {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ex-inc strong {
+  color: var(--text);
+  font-weight: 650;
+}
+.lay-btn {
+  --btn-bg: var(--surface-solid);
+}
+.lay-btn .chev {
+  width: 14px;
+  height: 14px;
+  color: var(--text-3);
+  transition: transform 0.25s var(--ease);
+}
+.lay-btn.is-open .chev {
   transform: rotate(180deg);
 }
 .ex-actions {
