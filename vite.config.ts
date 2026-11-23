@@ -1,0 +1,16 @@
+import { defineConfig } from 'vite'
+import vue from '@vitejs/plugin-vue'
+
+// Relative base so the static build can be hosted from any sub-path
+// (GitHub Pages, object storage, a plain folder, ...).
+export default defineConfig({
+  base: './',
+  plugins: [vue()],
+  define: {
+    __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? '1.0.0'),
+  },
+  build: {
+    target: 'es2022',
+    chunkSizeWarningLimit: 800,
+  },
+})
